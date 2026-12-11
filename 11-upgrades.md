@@ -18,22 +18,25 @@ Then read the notes below for every release after yours, up to the target.
 ## Skipping releases
 
 You can move more than one release in a single upgrade: a v0.10.x cluster can
-go straight to v0.12.1. Apply the notes of **every** release in between,
+go straight to v0.13.0. Apply the notes of **every** release in between,
 oldest first, as one change:
 
 - **CRDs:** apply them once, from the target release. They include every
   earlier change.
 - **Overlay:** compare from the kit tag you installed from to the target,
-  for example `git diff gke-kit-v0.10.0 gke-kit-v0.12.1 -- overlay-template/`,
+  for example `git diff gke-kit-v0.10.0 gke-kit-v0.13.0 -- overlay-template/`,
   and make every change the notes mark as required.
 - **Phase B:** once, at the target release. B2 applies every schema migration
-  in between.
+  in between. A jump that ends at v0.13.0 does not apply every workload in
+  one step: follow [v0.12.1 to v0.13.0](#upgrading-from-v0121-to-v0130).
 - **Behaviour changes and rollback rules:** those of every release in between
   apply.
 
 [From v0.10.0 to v0.12.0 in one deploy](#from-v0100-to-v0120-in-one-deploy)
-puts the v0.11.0 and v0.12.0 notes together; v0.12.1 adds nothing to it, so
-set the image tag to `v0.12.1` for that deploy ([v0.12.0 to v0.12.1](#upgrading-from-v0120-to-v0121)).
+puts the v0.11.0 and v0.12.0 notes together. v0.12.1 adds the image tag only
+([v0.12.0 to v0.12.1](#upgrading-from-v0120-to-v0121)). Ending at v0.13.0
+does the v0.10–v0.12.0 prep, then the v0.13.0 order instead of one Phase B
+apply.
 
 ## Every upgrade
 
@@ -108,6 +111,252 @@ note it comes from.
    [07 › Rollback](07-deploy-sequence-and-verification.md#rollback).
 
 ## Release notes, newest first
+
+### Upgrading from v0.12.1 to v0.13.0
+
+v0.13.0 changes the schema, the CRDs, RBAC and the order of the rollout. It
+is not an image-only bump. The long form is in the clone:
+`docs/deploy/releases-and-upgrades.md`,
+`docs/deploy/user-access-foundation-upgrade.md` and
+`docs/deploy/llm-catalog-seed-retirement-upgrade.md`. The NGINX update and
+the startup checks below ship in this release.
+
+**Published coordinates.** Tag [`v0.13.0`](https://github.com/evenfire-ai/evenfire/releases/tag/v0.13.0)
+is commit `023555993ffd5a0ce1591e96c8adfc82d368644e`. Every platform image is
+`ghcr.io/evenfire-ai/<name>:v0.13.0` (the release asset
+`release-images-v0.13.0.json` lists the digests). Set `<IMAGE_TAG>` to
+`v0.13.0` and assemble the public tree at that tag. Desktop source version
+is `0.13.0`. `minimumDesktopVersion` is still `0.1.252`, so older Desktop
+apps are not forced to update. Signed installers are on that release:
+`evenfire-desktop-v0.13.0-mac-arm64.zip`, `mac-x64`, `windows-x64`,
+`windows-arm64`, `linux-x64` and `linux-arm64`.
+
+**Order.** This replaces the single B7 apply in
+[07](07-deploy-sequence-and-verification.md#phase-b--every-deploy-first-install-and-upgrades).
+
+1. Back up, as under [Every upgrade](#every-upgrade). Migrations do not undo
+   when you roll the images back.
+2. Update the overlay from
+   `git diff gke-kit-v0.12.1 gke-kit-v0.13.0 -- overlay-template/`. The
+   required edits are listed below. Render until the value gate prints
+   `values ok`.
+3. **CRDs (A1) before any new pod writes a Host or an McpServer.**
+   `kubectl --context "$CONTEXT" apply -f ./charts/clerum-crds/crds/`.
+   `helm upgrade` does not update CRDs. The chart version is still `0.8.0`;
+   judge the CRDs by the applied YAML, not by that version.
+4. **RBAC (A3) before the new host-context-controller image.**
+   `CONTEXT="$CONTEXT" bash deploy/scripts/bootstrap-rbac.sh`. The
+   `mcp-server` Role gains `watch` on `deployments`. The `rpc-proxy` Role
+   gains `list` on pods and `get` on the `rpc-proxy` Deployment.
+5. Run Phase B through **B2** and wait until the migration Job succeeds. Do
+   not roll images before it finishes.
+6. Roll **only** `profiles/external-rest-api` and `profiles/profile-ui`.
+   Wait for `kubectl rollout status` on both, and confirm no pod of an older
+   ReplicaSet is left.
+7. Then the rest of Phase B (B4 if you still need it, then B5 through B14).
+   That rolls control-api, host-context-controller, workflow-recipes and the
+   other workloads.
+
+Do not bump `CONTEXT_MAPPER_GFSC_IMAGE` by itself ahead of control-api.
+Migration `0152_gfs_upload_authority_bindings` has to be applied first.
+workflow-recipes of this release needs `0151_workflow_authority_bindings` and
+`0155_workflow_run_failure_reason` before a new run can start. Step 7 is
+after the migration Job, which is that order. A run already in progress
+continues if workflow-recipes rolls first; new runs stay `Pending` and are
+retried until those two migrations are applied.
+
+**Why External REST rolls first.** Between steps 6 and 7 the new External
+REST runs against the old control-api. Team switch and team create work, a
+password reset asks the user to sign in again, and a Profile UI sign-out can
+receive `404 {"error":"Not Found"}` while the cookie is cleared. The other
+way around is not supported: old External REST against the new control-api
+fails team create, team switch and password reset. Roll back control-api
+first, then External REST and Profile UI.
+
+Before step 6, confirm `EXTERNAL_REST_API_CORS_ORIGIN` on
+`profiles/external-rest-api` lists `https://profile.<BASE_DOMAIN>` (scheme
+and host, no path). The template does. If the Profile UI origin is missing,
+login, logout, password reset, invitation accept and set-password answer
+`403 forbidden` with `The browser request origin is not allowed.`
+
+A cluster that has only run published release tags does not need the
+"earlier head" SQL in the upstream note. That script is for a database that
+already applied a pre-release build of this change.
+
+Notify triggers installed by migrations `0141` through `0147` stay after a
+rollback. They only call `pg_notify`. A sign-in that only refreshes the
+user's name and picture does not fire them.
+
+**Overlay edits.** All of these are in the template.
+
+- `configmaps/rpc-proxy-config.yaml`: `RPC_PROXY_UPSTREAM_TIMEOUT_MS` is
+  `8000` (was `60000`) and `RPC_PROXY_ARTIFACT_DOWNLOAD_TIMEOUT_MS` is
+  `100000` (was `300000`). Twice the upstream timeout plus the download
+  timeout is 116 seconds, under Cloudflare's 125 second origin read timeout.
+  The old pair waited up to 420 seconds, and Cloudflare closed the download
+  with HTTP 524. `RPC_PROXY_ARTIFACT_DOWNLOAD_MAX_MB` stays `250`. A body
+  that size needs about 2.5 MiB/s to finish inside 100 seconds. Keep the old
+  timers only after your edge timeout is above
+  `2 * upstream + download`. Stream caps in this file are already whole
+  numbers of at least 1; any other spelling now stops rpc-proxy at startup.
+- `configmaps/mcp-host-config.yaml`: `HCC_AUTHORITY_MAX_STALENESS_MS` is
+  `180000`. The previous template did not set the key, so an overlay copied
+  from it already uses that default and can omit the line. A value of
+  `60000` (the old minikube pin) makes every Host refuse to start. The rule
+  is under [Startup checks](#startup-checks) below.
+- `patches/dynamic-images.yaml`: `CONTEXT_MAPPER_HOST_IMAGE_PULL_SECRET` and
+  `CONTEXT_MAPPER_WFC_IMAGE_PULL_SECRET` are `""`. The code default is now
+  empty, so the first reconcile removes
+  `imagePullSecrets: [{name: clerum}]` from every running non-Desktop Host
+  and every workspace-files-controller pod, and those pods restart once.
+  Suspended Hosts stay suspended until they wake. Public GHCR, and a node
+  identity that can pull, need no pull Secret. If your registry requires
+  one, set both variables to its name **before** the upgrade. The template
+  already sets `CONTEXT_MAPPER_HOST_RESOURCES_LIMIT_MEMORY` to `2Gi`, so
+  Hosts do not roll for the new 2Gi default when that line is present.
+  Leave `CONTEXT_MAPPER_HOST_WORKSPACE_STORAGE_CLASS` set. Unset, a new Host
+  workspace PVC takes the cluster default StorageClass instead of the old
+  `do-block-storage-retain` default. An existing PVC keeps its class.
+
+**CRDs an operator has to know about.**
+
+- **Host.** Optional `spec.approval.modeCeiling` (`manual`, `auto`,
+  `allow_all`), per-channel `allowModeChange` (Telegram, email, Slack and
+  Teams) and `spec.shellClassifierModel`. The shipped CRD's ceiling enum is
+  those three values. Absent `modeCeiling` means `manual`, so a session
+  cannot switch to always-approve (`allow_all`) until you set the ceiling.
+  The template Host `instances/host.yaml` sets `modeCeiling: allow_all`.
+  Sessions still start at manual. Telegram, Slack and Teams may switch up
+  to that ceiling. Email stays at manual unless
+  `channels.email.allowModeChange` is `true`. Re-apply each existing Host
+  after step 3. The API server drops a field the installed CRD does not
+  know, with no error, and an absent ceiling reads as manual. On Telegram,
+  Slack and Teams an absent `allowModeChange` means a session may change
+  mode, so a `false` written while the old CRD was installed does not stick.
+- **McpServer.** `spec.contextRef` is removed. A server is not owned by a
+  Context. Which servers a Host can call is `Context.spec.mcpServers`, and
+  the Host's own `spec.contextRef` is unchanged. control-api strips
+  `contextRef` on write. The v0.12.1 CRD still requires it, so the new
+  control-api must not roll until step 3 has been applied. `kubectl apply`
+  of an old manifest that still sets `contextRef` succeeds and drops the
+  field.
+- **WorkflowRecipe and CommunicationChannel.** Validation text and a few
+  description fields change. Nothing you already run gains a new required
+  field. Re-apply so the next write is checked against the new rules.
+
+**What else changes without an overlay edit.**
+
+- Base sets `HCC_EXTERNAL_EGRESS_OVERLAP_SEC` and
+  `WRC_EXTERNAL_EGRESS_OVERLAP_SECONDS` to `3600`, and
+  `WRC_EXTERNAL_EGRESS_MAX_ENTRIES` to `256`. The template does not override
+  them. A resolved egress IP stays allowed for up to an hour. A value
+  supplied only through `envFrom` no longer applies, because base now sets
+  the env entries. Do not delete `CONTEXT_MAPPER_RUNTIME_NAMESPACES` or
+  `CONTEXT_MAPPER_MINIMAL_INFRA_NAMESPACES`; the template leaves the base
+  values in place.
+- External REST no longer serves `GET /api/v1/entity-changes/stream` (404,
+  like any unknown path). Desktop 0.13.0 watches GFS on
+  `/api/v1/me/gfs/watch`. Older Desktop apps keep calling the retired stream,
+  retry every 15 to 18 seconds, and stop live-updating without an error.
+  They do not show **Desktop update required**: `minimumDesktopVersion` in
+  this release is still `0.1.252`. Ask users to install Desktop 0.13.0.
+  Ship that build only after step 7.
+- Migration `0135_llm_retire_seeded_catalog` keeps placeholder prices and
+  starts tracking 28 seeded provider/model pairs. Read the catalog note in
+  the clone before you trust a `cost` budget.
+- The snippet runner image in the template is Node 24 and enforces the Node
+  permission model. A custom `CLERUM_SNIPPET_RUNNER_IMAGE` must be Node 24.x.
+  Node 25 starts, but snippet workers cannot open network connections.
+- Channel-reader requires `CLERUM_CONVERSATION_QUEUE_MAX_DEPTH=64` and
+  `CLERUM_CONVERSATION_QUEUE_MAX_TOTAL=256`. Both are in base. The overlay
+  merges its ConfigMap and does not remove them. Do not replace that
+  ConfigMap with a copy that omits them: channel-reader refuses to start.
+
+No new image, namespace or DNS NetworkPolicy. The image list in
+`kustomization.yaml` is unchanged; set `<IMAGE_TAG>` to `v0.13.0` and
+re-assemble at that tag.
+
+**Rollback.** control-api first, then External REST and Profile UI. The
+schema stays at v0.13.0. General rules are in
+[07 › Rollback](07-deploy-sequence-and-verification.md#rollback).
+
+#### NGINX 1.30.7
+
+v0.13.0 changes the image reference in
+the four base gateway Deployments to `nginx:1.30.7-alpine` and rebuilds
+`nginx-egress-proxy` on NGINX 1.30.7. This includes the November 2026 security
+fixes. [NGINX security advisories](https://nginx.org/en/security_advisories.html).
+
+Kubernetes rolls the gateway Deployments when their image changes. After the
+upgrade, verify that `nginx -v` reports `nginx/1.30.7` in every gateway and
+existing egress proxy.
+
+#### Startup checks
+
+These checks ship in v0.13.0 (evenfire-ai/evenfire#1339). A non-empty value
+that passes them also works on earlier releases, so you can correct your
+overlay before you upgrade. Each check runs when the pod starts, and a value
+that fails it stops the pod. A failing value in the shared `mcp-host-config`
+therefore stops **every** Host. Check your overlay before you roll the new
+images. The template and `deploy/base` set no value that fails.
+
+"Plain digits" below means a positive whole number written with the digits
+0-9 only: no leading zero, unit, sign, exponent, decimal point or surrounding
+white space.
+
+1. **mcp-host (`configmaps/mcp-host-config.yaml`).**
+   - `CLERUM_CONTEXT_MAPPER_POLL_INTERVAL` must be a positive whole number of
+     milliseconds in plain digits, at most `2147483647`, in every mode. Unset
+     means `30000`; an empty value stops the Host. `30s`, `3e4` and `30_000`
+     used to be read as 30, 3 and 30 ms and now stop the Host; so do
+     `030000`, ` 30000`, `+30000` and `30000.5`.
+   - `HCC_AUTHORITY_MAX_STALENESS_MS` must be plain digits too, in every mode.
+     Unset or empty means `180000`; a value above `600000` is capped at
+     `600000`. Values that earlier releases replaced with the default (`abc`,
+     `0`, `-5`) or read loosely (`180s` as 180 ms, `0180000` as 180000) now stop
+     the Host. On a cluster (`CLERUM_DEV_MODE` not `true`) the value must also
+     absorb two missed polls:
+
+     ```
+     HCC_AUTHORITY_MAX_STALENESS_MS >= interval + 2 × max(interval, 10000) + 10000 + 1000
+     ```
+
+     At the default 30000 ms interval the minimum is `101000`; below it every
+     Host refuses to start. A `mcp-host-config` that sets `60000`, the old
+     minikube value, is one such case. The minimum is a validity check, not a
+     recommended value: keep the `180000` default or remove the key.
+   - The same rule caps the poll interval. With the default
+     `HCC_AUTHORITY_MAX_STALENESS_MS` the interval may be at most `56333` ms.
+2. **host-context-controller.** The template sets none of these, and
+   `deploy/base` sets only `HCC_HOST_K8S_REQUEST_TIMEOUT_MS: "30000"`. If your
+   overlay patches any of them:
+   - `HCC_K8S_REQUEST_TIMEOUT_MS` (default `30000`),
+     `HCC_HOST_K8S_REQUEST_TIMEOUT_MS` (default `30000`) and
+     `HCC_NETPOL_PASS_HARD_LIMIT_MS` (default `1800000`, above `300000` and at
+     most `2147483647`) must be plain digits. Unset or empty means the default.
+   - Both request timeouts must be below `HCC_NETPOL_PASS_HARD_LIMIT_MS`, or
+     HCC refuses to start. A refused value stops the HCC pod, so check these
+     before you roll the HCC image.
+   - Host request timeouts now log with the same error code and name as the
+     other bounded clients: `HCC_K8S_REQUEST_TIMEOUT` and
+     `K8sRequestTimeoutError` (earlier releases used
+     `HCC_HOST_K8S_REQUEST_TIMEOUT` and `HostK8sRequestTimeoutError`). Update
+     any log filter or alert that matches the old names.
+3. **Rolling out.** mcp-host reads these values through `envFrom` when each
+   Host pod starts, so fix `mcp-host-config` in the same deploy as the new
+   image, or before it.
+4. **Behaviour change.** A NetworkPolicy pass that reaches
+   `HCC_NETPOL_PASS_HARD_LIMIT_MS` makes HCC exit with status 1, and
+   Kubernetes restarts it. That restart is expected, not a crash to roll back.
+   It is a backstop, not continuity: if a pass is stuck on anything other than
+   a Kubernetes request (which ends at its 30 s deadline and retries), mcp-host
+   revokes each Host's MCP servers `HCC_AUTHORITY_MAX_STALENESS_MS` (180 s by
+   default) after its last successful poll, and mcp-proxy stops being ready
+   after 300 s, up to the 30-minute exit. Act on the first
+   `networkpolicy-pass-overrun` log line (5 minutes). The upstream release notes
+   (`docs/deploy/releases-and-upgrades.md` in the evenfire repository at the
+   release you deploy, section "HCC NetworkPolicy pass bounds") list the log
+   lines and the metric.
 
 ### Upgrading from v0.12.0 to v0.12.1
 

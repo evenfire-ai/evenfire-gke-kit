@@ -1,8 +1,9 @@
 # Plugin image-host allowlist for HCC-spawned workloads. Base ships a
 # vendor-neutral default; put YOUR registry first. Keep in sync with
 # CONTROL_API_ALLOWED_IMAGE_PREFIXES in configmaps/control-api-config.yaml.
-# `registry.evenfire.ai/` admits plugin images installed from the Evenfire
-# registry (Marketplace); drop it if you do not use the registry.
+# `registry.evenfire.ai/` admits every Marketplace connector image: keep it,
+# or once enforcement is on HCC marks every Marketplace server Ready=False
+# (ImageNotAllowed). Drop it only if you never install from the Marketplace.
 #
 # Strategic-merge patch keyed by env-var NAME (containers[].env merges by
 # name), so it is immune to env reordering in the base.
@@ -18,4 +19,4 @@ spec:
         - name: host-context-controller
           env:
             - name: CONTEXT_MAPPER_ALLOWED_IMAGE_PREFIXES
-              value: <REGISTRY_PATH>/,registry.evenfire.ai/,mongodb/,mcr.microsoft.com/,clerum/   # CHANGE ME
+              value: <REGISTRY_PATH>/,registry.evenfire.ai/,mongodb/,mcr.microsoft.com/,clerum/   # CHANGE ME: <REGISTRY_PATH> only, keep registry.evenfire.ai/

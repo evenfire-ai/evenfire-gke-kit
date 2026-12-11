@@ -85,8 +85,10 @@ data:
   # CONTROL_API_ENFORCE_IMAGE_ALLOWLIST=true). Base ships a vendor-neutral
   # default; put YOUR registry first. Keep in sync with
   # patches/hcc-allowed-image-prefixes.yaml. `registry.evenfire.ai/` admits
-  # plugin images installed from the registry; drop it if you do not use it.
-  CONTROL_API_ALLOWED_IMAGE_PREFIXES: "<REGISTRY_PATH>/,registry.evenfire.ai/,mongodb/,mcr.microsoft.com/,clerum/"   # CHANGE ME
+  # every Marketplace connector image: keep it, or once enforcement is on
+  # every Marketplace install is rejected with 422 host_not_allowed. Drop it
+  # only if you never install from the Marketplace.
+  CONTROL_API_ALLOWED_IMAGE_PREFIXES: "<REGISTRY_PATH>/,registry.evenfire.ai/,mongodb/,mcr.microsoft.com/,clerum/"   # CHANGE ME: <REGISTRY_PATH> only, keep registry.evenfire.ai/
   # The public base injects an OSS default Postgres DSN (postgres:postgres).
   # control-api reads its real connection from the control-api-postgres-runtime
   # Secret via an explicit secretKeyRef env (which shadows envFrom). Delete the

@@ -26,7 +26,21 @@ spec:
   channels:
     - all-channels
   approval:
+    # Highest mode a session on this agent may switch to. Absent means manual,
+    # so the always-approve option does not appear. allow_all is "always
+    # approve": gated tools run, except cron_manage and a guardrail ask.
+    # Sessions still start at manual. Telegram, Slack and Teams can switch up
+    # to this ceiling (allowModeChange defaults to true). Email cannot unless
+    # you set channels.email.allowModeChange to true. Apply this Host only
+    # after the v0.13.0 CRDs; an older CRD drops modeCeiling and the ceiling
+    # stays manual.
+    modeCeiling: allow_all
     defaultPolicy: channel_users
     channels:
       telegram:
         enabled: true
+        allowModeChange: true
+      slack:
+        allowModeChange: true
+      teams:
+        allowModeChange: true

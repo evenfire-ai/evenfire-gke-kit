@@ -53,6 +53,15 @@ spec:
               value: <STORAGE_CLASS_RWO>                                       # CHANGE ME  e.g. standard-rwo
             - name: CONTEXT_MAPPER_HOST_RESOURCES_LIMIT_MEMORY
               value: '2Gi'
+            # Empty on purpose. v0.13.0's code default is no pull Secret. Public
+            # GHCR and a node identity that can pull need none. Set both names
+            # to your pull Secret only when the registry requires one. Leaving
+            # them unset drops imagePullSecrets [{name: clerum}] and restarts
+            # every running non-Desktop Host once.
+            - name: CONTEXT_MAPPER_HOST_IMAGE_PULL_SECRET
+              value: ""
+            - name: CONTEXT_MAPPER_WFC_IMAGE_PULL_SECRET
+              value: ""
             - name: CONTEXT_MAPPER_DESKTOP_IMAGE
               value: <REGISTRY_PATH>/mcp-host-desktop:<IMAGE_TAG>              # CHANGE ME
             - name: CONTEXT_MAPPER_DESKTOP_API_TOKEN

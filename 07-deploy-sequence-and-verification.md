@@ -36,6 +36,13 @@ with the one-time bootstrap steps added in front. Do not reorder: each step's
 preconditions are checked by the next script and the failure modes are listed
 in [08](08-troubleshooting-and-gotchas.md).
 
+**v0.13.0 does not apply every workload in one B7.** Run B2 and wait for the
+migration Job, roll `external-rest-api` and `profile-ui` and wait for both,
+then apply the rest. The steps and the reason are in
+[11 › v0.12.1 to v0.13.0](11-upgrades.md#upgrading-from-v0121-to-v0130).
+A first install of v0.13.0 has no old External REST to mix with the new
+control-api, so it can follow Phase B as written.
+
 ## Phase A — one-time bootstrap (admin identity)
 
 | # | Step | Command |

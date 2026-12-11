@@ -14,7 +14,13 @@ data:
   CLERUM_HOST_NAME: "chatllm"
   CLERUM_SERVER_PORT: "8080"
   CLERUM_CONTEXT_MAPPER_URL: "http://host-context-controller-api-gateway.control-plane.svc.cluster.local:8081"
+  # Milliseconds in plain digits only (no leading zero, unit, sign, exponent or
+  # decimal point), or every Host refuses to start. The staleness pin below is
+  # the production default and allows an interval of at most 56333. At this
+  # 30000 ms poll the floor is 101000; 60000 makes every Host refuse to start.
+  # See 11-upgrades.md in this kit.
   CLERUM_CONTEXT_MAPPER_POLL_INTERVAL: "30000"
+  HCC_AUTHORITY_MAX_STALENESS_MS: "180000"
   MCP_PROXY_ENABLED: "false"
   MCP_PROXY_URL: "http://mcp-proxy.mcp-server.svc.cluster.local:8083"
   # Codex Host execution gate; align with Control API and the Codex proxy.

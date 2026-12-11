@@ -1,6 +1,6 @@
 # 10 — Feature defaults and adoption
 
-The GKE overlay enables the profile below on the supported `v0.12.0` public
+The GKE overlay enables the profile below on the supported `v0.13.0` public
 base and matching images. These are deployment defaults; connecting accounts,
 assigning models, provisioning storage and confirming NetworkPolicy
 enforcement are still installation steps.
@@ -27,6 +27,7 @@ variables are explicit `env[]` entries on the named container.
 | Core database pool | `CORE_POOL_MAX="24"`, `CORE_POOL_CONNECTION_TIMEOUT_MS="3000"` | ConfigMap `control-plane/control-api-config` |
 | Host task ceiling | `CLERUM_AGENT_MAX_TASK_DURATION="86400000"` (24 hours) | ConfigMap `mcp-host/mcp-host-config` |
 | Host tool-call ceiling | `CLERUM_AGENT_MAX_TOOL_CALLS="100"` | Same; retained when extending task duration |
+| HCC authority staleness | `HCC_AUTHORITY_MAX_STALENESS_MS="180000"` | ConfigMap `mcp-host/mcp-host-config`. At the 30000 ms poll this is above the 101000 ms floor. `60000` makes every Host refuse to start |
 
 HCC sets `MCP_HOST_GROK_SUBSCRIPTION_ENABLED="true"` only on eligible Grok
 Hosts. Do not add it to the shared Host ConfigMap. This keeps provider
