@@ -77,7 +77,7 @@ real values to the overlay — both reintroduce wipe-on-apply.
 
 | Secret / ConfigMap (namespace) | Created by | Keys | Consumer |
 |---|---|---|---|
-| `control-api-secrets` (control-plane) | `gen-jwt-keys.sh` | session/RPC/admin RSA-4096 private keys, admin bootstrap hash, OAuth state HMAC, **two data-encryption keys** (`CONTROL_API_OAUTH_ENCRYPTION_KEY`, `TRACING_APPROVAL_PROMPT_HISTORY_ENCRYPTION_KEY` — see [Key rotation](#key-rotation-key-by-key)) | control-api |
+| `control-api-secrets` (control-plane) | `gen-jwt-keys.sh` | session/RPC/admin RSA-4096 private keys, admin bootstrap hash, OAuth state HMAC, **two data-encryption keys** (`CONTROL_API_OAUTH_ENCRYPTION_KEY`, `TRACING_APPROVAL_PROMPT_HISTORY_ENCRYPTION_KEY`) and the session-catalog title key `SESSION_CATALOG_TITLE_ENCRYPTION_KEY` — see [Key rotation](#key-rotation-key-by-key) | control-api |
 | `control-ui-secrets` (control-plane) | `gen-jwt-keys.sh` | CSRF secret | control-ui |
 | `rpc-proxy-secrets` (rpc-proxy) | `gen-jwt-keys.sh` + `apply-inter-service-tokens.sh` | RPC public key, desktop API token, cookie secrets; control-api service token | rpc-proxy |
 | `external-rest-api-secrets` (profiles) | `gen-jwt-keys.sh` + `apply-inter-service-tokens.sh` | session public key; control-api service token | external-rest-api |
@@ -92,7 +92,7 @@ real values to the overlay — both reintroduce wipe-on-apply.
 | `gfs-controller-db`, `gfs-controller-reader-db` (gfs) | `provision-gfs-runtime.sh` (via the GFS credential scripts) | `connection-string` | gfsc writer / reader |
 | ConfigMap `mcp-host-config.CLERUM_AUTH_JWT_PUBLIC_KEY` (mcp-host), ConfigMap `gfs-config.jwt-public-key` (gfs) | `sync-auth-key.sh` **after every apply** | RPC public key copy | every agent pod, gfsc |
 | `chatllm-api-keys` (mcp-host) | you | `openai-api-key`, `claude-api-key`, `zai-api-key`, `bailian-api-key`, `vertex-service-account-json` (any subset) | agent pods via the Host's `secretRef`; mapped by the base `clerum-model-secret-mapping` ConfigMap |
-| per-channel `cc-<channel>-credentials` (channels) — or any Secret you name in the CR | you (kubectl), or Control UI / `PUT /api/v1/admin/communication-channels/<name>/credentials` ([below](#channel-credentials)) | `telegram-bot-token`, `slack-bot-token`, `slack-signing-secret`, `teams-app-password`, `email-username`, `email-password` | the Host's channel-reader, via `CommunicationChannel.spec.credentialsSecretRef` |
+| per-channel `cc-<channel>-credentials` (channels) | you (kubectl), or Control UI / `PUT /api/v1/admin/communication-channels/<name>/credentials` ([below](#channel-credentials)) | `telegram-bot-token`, `slack-bot-token`, `slack-signing-secret`, `teams-app-password`, `email-username`, `email-password` | the Host's channel-reader, via `CommunicationChannel.spec.credentialsSecretRef`. The name must be that channel's own Secret |
 | `cloudflared-credentials` (ingress) | you (Cloudflare option) | `credentials.json` | cloudflared |
 
 ### Handling secret values in this guide
@@ -141,12 +141,16 @@ baseline schema migration that seeds the admin row.
 `gen-jwt-keys.sh` is a **bootstrap generator, not a rotation tool**. Every
 run regenerates *everything* it owns: the four RSA pairs, the desktop/cookie
 secrets, the `control-postgres` password (back to `postgres/postgres`) — and
-the two **data-encryption keys** in `control-api-secrets`. Those encrypt
-records in Postgres (OAuth grants, dynamically registered OAuth clients,
-the Marketplace/registry connection keypair, the hosted-registration
-credential, LLM subscription connections, approval prompt history); with a new key that ciphertext is unreadable, and
-v0.12.0 ships no re-encryption. **Never re-run it on a cluster that has
-data.** Rotate individual keys with the per-key procedures under
+the two **data-encryption keys** in `control-api-secrets`, and the
+session-catalog title key. The data-encryption keys encrypt records in
+Postgres (OAuth grants, dynamically registered OAuth clients, the
+Marketplace/registry connection keypair, the hosted-registration
+credential, LLM subscription connections, approval prompt history); with a
+new key that ciphertext is unreadable, and the platform ships no
+re-encryption for them. A new title key makes stored session titles
+unreadable until you rebuild the catalog
+([11](11-upgrades.md#upgrading-from-v0130-to-v0140)). **Never re-run it on
+a cluster that has data.** Rotate individual keys with the per-key procedures under
 [Key rotation](#key-rotation-key-by-key). If `mcp-host-config` does not exist
 yet (first install, before the overlay apply) it prints a warning; the sync
 after the apply covers it. The generator passes values on its own command
@@ -329,7 +333,11 @@ kubectl --context "$CONTEXT" -n channels get communicationchannel default-channe
 
 HCC stamps a `clerum.io/credentials-revision` annotation on the channel-reader
 pod template and rolls it whenever the Secret content changes; no manual
-restart. One Secret may serve several channels of the same Host.
+restart. From v0.14.0 the Secret name must be `cc-<channel>-credentials`.
+Two channels cannot share one. A channel that names another Secret is
+refused: HCC grants the reader nothing for it, and control-api answers 400
+on save. Repair steps are in the clone,
+`docs/crds/communicationchannel.md`, "Credentials Secret name".
 
 ## Admin account bootstrap — before any public DNS
 
@@ -382,14 +390,16 @@ The re-run left a *consistent new* set of signing keys: every private half
 `clerum-wrc-public-key` ConfigMaps, `mcp-host-config`), so restoring the whole
 backed-up `data:` map of `control-api-secrets` would pair *old* private keys
 with *new* public keys and break every session, RPC and admin JWT. Restore
-**only the two data-encryption keys**, then treat the rest as a rotation of
-all signing keys at once:
+**only the two data-encryption keys and the session-catalog title key**,
+then treat the rest as a rotation of all signing keys at once:
 
 ```bash
 umask 077; D=$(mktemp -d)
 # 1. $D/control-api-secrets.json = the bootstrap backup, fetched from your secret manager
-jq '{data: {CONTROL_API_OAUTH_ENCRYPTION_KEY: .data.CONTROL_API_OAUTH_ENCRYPTION_KEY,
-            TRACING_APPROVAL_PROMPT_HISTORY_ENCRYPTION_KEY: .data.TRACING_APPROVAL_PROMPT_HISTORY_ENCRYPTION_KEY}}' \
+jq '{data: ({CONTROL_API_OAUTH_ENCRYPTION_KEY: .data.CONTROL_API_OAUTH_ENCRYPTION_KEY,
+            TRACING_APPROVAL_PROMPT_HISTORY_ENCRYPTION_KEY: .data.TRACING_APPROVAL_PROMPT_HISTORY_ENCRYPTION_KEY,
+            SESSION_CATALOG_TITLE_ENCRYPTION_KEY: .data.SESSION_CATALOG_TITLE_ENCRYPTION_KEY}
+           | with_entries(select(.value != null)))}' \
   "$D/control-api-secrets.json" > "$D/enc.json"
 kubectl --context "$CONTEXT" -n control-plane patch secret control-api-secrets --type=merge --patch-file "$D/enc.json"
 # 2. the generator reset control-postgres to postgres/postgres; put the real password back
@@ -477,12 +487,13 @@ GFS_REMOTE_RECONCILE_AUTHORIZED=true ALLOWED_CONTEXTS="$CONTEXT" bash scripts/mi
 For a ConfigMap half use `{"data": {...}}` instead of `stringData`.
 
 **Data-encryption keys — do not rotate.** Both live in `control-api-secrets`
-and v0.12.0 ships no re-encryption or dual-key read:
+and the platform ships no re-encryption or dual-key read:
 
 | Key | Encrypts | Rotating it means |
 |---|---|---|
 | `CONTROL_API_OAUTH_ENCRYPTION_KEY` (AES-256-GCM) | recipe and MCP server OAuth grants, dynamically registered MCP OAuth client credentials, the Marketplace/registry connection keypair and client secret, the hosted-registration credential, LLM subscription connections and their OAuth state | every one of those records fails to decrypt (control-api logs `registry_connection_state_unreadable` at boot); users re-consent, the registry Connect flow must be redone. Unsupported |
 | `TRACING_APPROVAL_PROMPT_HISTORY_ENCRYPTION_KEY` + `TRACING_APPROVAL_PROMPT_HISTORY_KEY_VERSION` (`v1`, ConfigMap `control-api-config`) | captured approval prompts (governed history) | the only knob is bumping the version together with a new key: history captured under the old version reads as `unavailable` — loss by design, not migration |
+| `SESSION_CATALOG_TITLE_ENCRYPTION_KEY` + `SESSION_CATALOG_TITLE_KEY_VERSION` (`v1`, ConfigMap `control-api-config`) | Desktop **All sessions** titles | set a new key, bump the version, restart control-api, then rebuild every Host ([11](11-upgrades.md#upgrading-from-v0130-to-v0140)). Titles stay unreadable under the new key until that rebuild. A lost key is recovered the same way; it is not a credential store |
 
 If a compromise forces a rotation anyway: keep the previous key in your
 secret manager, back up `control-api-secrets` and Postgres first, rotate,

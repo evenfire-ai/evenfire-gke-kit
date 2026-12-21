@@ -36,12 +36,15 @@ with the one-time bootstrap steps added in front. Do not reorder: each step's
 preconditions are checked by the next script and the failure modes are listed
 in [08](08-troubleshooting-and-gotchas.md).
 
-**v0.13.0 does not apply every workload in one B7.** Run B2 and wait for the
-migration Job, roll `external-rest-api` and `profile-ui` and wait for both,
-then apply the rest. The steps and the reason are in
-[11 › v0.12.1 to v0.13.0](11-upgrades.md#upgrading-from-v0121-to-v0130).
-A first install of v0.13.0 has no old External REST to mix with the new
-control-api, so it can follow Phase B as written.
+**An upgrade onto v0.14.0 is not only Phase B.** Add the session-title key,
+apply the CRDs and RBAC, and finish the Slack prep before the images move.
+A cluster older than v0.13.0 still rolls External REST and Profile UI
+before control-api. The steps are in
+[11 › v0.13.0 to v0.14.0](11-upgrades.md#upgrading-from-v0130-to-v0140).
+A first install of v0.14.0 has no old External REST to mix with the new
+control-api, and `gen-jwt-keys.sh` creates the title key, so it can follow
+Phase B as written. Rebuild the session catalog after the first Host is
+running (C3c) and before you hand out the Desktop App.
 
 ## Phase A — one-time bootstrap (admin identity)
 
@@ -195,7 +198,8 @@ and apply or the preview lies.
 | C1 | Claim the admin account over a port-forward ([06](06-secrets-keys-rbac-crds.md)) **before** publishing DNS |
 | C2 | Smoke test through port-forwards: `kubectl --context "$CONTEXT" -n control-plane port-forward svc/control-ui 3000:3000` -> log in at `http://localhost:3000`; `svc/external-rest-api 18091:8091` -> `curl -s localhost:18091/health`; `svc/rpc-proxy 18094:8094` -> `curl -s localhost:18094/health`. The local ports differ on purpose: `127.0.0.1:8091` / `:8094` are the base's loopback defaults, and forwards on them would make a Desktop App on this workstation work against a misconfigured server. Stop the forwards before C5 |
 | C3 | Check the Host: `kubectl --context "$CONTEXT" -n mcp-host get host,deploy,pods` — a Deployment per Host and a `channel-reader-<host>` in `channels` (`0/0` until a `CommunicationChannel` references the Host; that is HCC's doing, not a failure). A Host with `spec.lifecycle.stateless: true` also shows `0/0` and no pod while `status.lifecycle.state` is `suspended` ([01](01-architecture-and-namespaces.md#the-two-controllers)) |
-| C3b | Chat channel, if any: `kubectl --context "$CONTEXT" -n channels get communicationchannel default-channel -o jsonpath='{.spec.credentialsSecretRef.name}'` prints the Secret you created in A5 (or set it now from the Control UI, [06](06-secrets-keys-rbac-crds.md#channel-credentials)); the reader's log shows the Telegram adapter initialising. Without the reference the reader is Ready and silent |
+| C3b | Chat channel, if any: `kubectl --context "$CONTEXT" -n channels get communicationchannel default-channel -o jsonpath='{.spec.credentialsSecretRef.name}'` prints `cc-default-channel-credentials` (or set it now from the Control UI, [06](06-secrets-keys-rbac-crds.md#channel-credentials)); the reader's log shows the Telegram adapter initialising. Without the reference the reader is Ready and silent. A Slack channel also needs the `users:read.email` bot scope before email linking can match a sender |
+| C3c | Session catalog, after the Host is running and B11 has restarted `nginx-workflow-approval-gateway`: confirm each gateway pod's config contains both `session-catalog` routes, then `CONTEXT="$CONTEXT" ALLOWED_CONTEXTS="$CONTEXT" bash deploy/scripts/rebuild-session-catalog.sh --all`. Exit 0 means every Host completed. Do this before C5 ([11](11-upgrades.md#upgrading-from-v0130-to-v0140)) |
 | C4 | Publish the edge ([03](03-ingress-and-hostnames.md)) and re-test the five hostnames from outside: `curl -sSI https://api.<BASE_DOMAIN>/health` -> 200; `curl -sSI https://rpc.<BASE_DOMAIN>/health` -> 200; `https://app.<BASE_DOMAIN>` -> your SSO or the login page; `https://profile.<BASE_DOMAIN>` -> the Profile UI. Then the Desktop App discovery check in [03 › The Desktop App](03-ingress-and-hostnames.md#the-desktop-app) must print `true` |
 | C5 | Invite a first member from the Control UI (exercises hosted registration), then connect the Desktop App from a machine with no port-forwards: enter `https://api.<BASE_DOMAIN>` ([03 › The Desktop App](03-ingress-and-hostnames.md#the-desktop-app)) and sign in. Pass: sign-in succeeds, a chat streams, and the app's **Settings** shows RPC proxy URL `https://rpc.<BASE_DOMAIN>`. A fix after this point needs every connected app to remove and re-add the environment (03, "After correcting a wrong value") |
 | C6 | Snapshot: export every generated Secret and ConfigMap in the [06](06-secrets-keys-rbac-crds.md#secret-and-key-inventory) table to your secret manager, as `-o json` and all at the same moment — `control-api-secrets` first, its encryption keys cannot be regenerated ([06](06-secrets-keys-rbac-crds.md#backup)); take a PD snapshot of the Postgres disk |

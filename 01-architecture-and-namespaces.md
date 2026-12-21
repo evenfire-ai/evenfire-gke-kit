@@ -118,7 +118,7 @@ Details in [06](06-secrets-keys-rbac-crds.md).
 |---|---|---|---|---|
 | `app.` | `control-ui` (control-plane) | 3000 | HTTP, long admin sessions | `control-ui-network` |
 | `profile.` | `profile-ui` (profiles) | 3001 | HTTP | `allow-ingress-profiles` |
-| `api.` | `external-rest-api` (profiles) | 8091 | HTTP + OAuth callbacks, JSON bodies up to 150 MB | `allow-ingress-profiles` |
+| `api.` | `external-rest-api` (profiles) | 8091 | HTTP + OAuth callbacks, JSON bodies up to 1 MB; GFS writes up to 24 MB JSON and 16 MB chunks | `allow-ingress-profiles` |
 | `rpc.` | `rpc-proxy` (rpc-proxy) | 8094 | **SSE / long-lived HTTP** (10-minute streams, 15 s keepalives), artifact downloads up to 250 MB | `rpc-proxy` |
 | `webhook.` | `webhook-proxy` (webhook-ingress) | 8095 | provider POSTs with **HMAC-signed bodies** (must not be rewritten), bodies up to 10 MB | `allow-public-ingress-webhook-proxy` |
 

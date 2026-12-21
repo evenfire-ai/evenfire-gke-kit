@@ -66,7 +66,7 @@ must let `GET` on that exact path through.
 |---|---|---|---|---|
 | `app.` | `app.<BASE_DOMAIN>` | `control-ui.control-plane:3000` | admins, browser | long sessions; SSO/IAP recommended |
 | `profile.` | `profile.<BASE_DOMAIN>` | `profile-ui.profiles:3001` | end users, browser (invitation links) | public |
-| `api.` | `api.<BASE_DOMAIN>` | `external-rest-api.profiles:8091` | browsers (CORS), Desktop App, OAuth providers (callback) | bodies up to 150 MB; rate-limit `/api/v1/auth/*` |
+| `api.` | `api.<BASE_DOMAIN>` | `external-rest-api.profiles:8091` | browsers (CORS), Desktop App, OAuth providers (callback) | JSON bodies up to 1 MB, except GFS writes (JSON up to 24 MB, chunks up to 16 MB); rate-limit `/api/v1/auth/*` |
 | `rpc.` | `rpc.<BASE_DOMAIN>` | `rpc-proxy.rpc-proxy:8094` | Desktop App, Control UI (SSE) | **no response buffering, idle timeout >= 10 min**, 250 MB downloads |
 | `webhook.` | `webhook.<BASE_DOMAIN>` | `webhook-proxy.webhook-ingress:8095` | GitHub/Slack/Telegram/... servers | HMAC bodies passed byte-for-byte; no WAF body rewriting; 10 MB bodies |
 

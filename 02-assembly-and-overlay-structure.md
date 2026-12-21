@@ -22,7 +22,7 @@ at `vX.Y.Z` reference the images published as `vX.Y.Z`. Mixing a newer base
 with older images (or vice versa) is unsupported.
 
 ```bash
-export RELEASE_TAG=<RELEASE_TAG>        # e.g. v0.13.0 — agree it with Evenfire
+export RELEASE_TAG=<RELEASE_TAG>        # e.g. v0.14.0 — agree it with Evenfire
 export OVERLAY_NAME=<OVERLAY_NAME>      # e.g. gke-prod
 
 git clone --branch "$RELEASE_TAG" --depth 1 https://github.com/evenfire-ai/evenfire.git evenfire
@@ -41,10 +41,12 @@ edit `deploy/base` in place: your changes belong in the overlay.
 
 Most of what runs on your cluster is defined **upstream**, in the public
 repo, not in this guide. The overlay is a thin layer of environment values on
-top. At `v0.13.0` the base alone renders **250 objects**; your overlay adds
-**2** resources and patches the base (252 total; 261 with the Cloudflare
+top. At `v0.14.0` the base alone renders **245 objects**; your overlay adds
+**2** resources and patches the base (247 total; 256 with the Cloudflare
 ingress slice, which adds 9 more upstream objects, two of which the overlay
-also patches).
+also patches). v0.14.0 drops the shared `clerum-channel-reader` ServiceAccount,
+Role, RoleBinding, ClusterRole and ClusterRoleBinding: each Host's reader
+runs as `channel-reader-<host>`, which host-context-controller creates.
 
 | Class | What | Where it lives | Who changes it |
 |---|---|---|---|
@@ -145,7 +147,7 @@ cd evenfire
 OV=deploy/overlays/$OVERLAY_NAME
 
 kubectl kustomize "$OV" > /tmp/rendered.yaml
-grep -c '^kind:' /tmp/rendered.yaml                     # ~250 objects (~260 with base/ingress)
+grep -c '^kind:' /tmp/rendered.yaml                     # ~247 objects (~256 with base/ingress)
 
 # value gate (after the detect script): must print "values ok". It reads the
 # render, not the overlay files, so placeholders in files you do not render
@@ -190,7 +192,7 @@ What Evenfire verified with this template: with the public tree at the
 release tag the template was written against, and every placeholder replaced
 by test values (`ghcr.io/evenfire-ai`, that tag, `example.com`, TEST-NET
 addresses, `standard-rwo`), both variants (with and without `base/ingress`)
-render — 252 and 261 objects — both linters pass (83 / 86 NetworkPolicies,
+render — 247 and 256 objects — both linters pass (83 / 86 NetworkPolicies,
 18 / 19 workloads) and the value gate prints `values ok`; with
 `patches/external-rest-api-public-urls.yaml` or the two
 `CONTROL_API_DESKTOP_*` keys removed, it prints the loopback lines instead.
