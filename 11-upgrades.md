@@ -27,18 +27,18 @@ oldest first, as one change:
   for example `git diff gke-kit-v0.10.0 gke-kit-v0.14.0 -- overlay-template/`,
   and make every change the notes mark as required.
 - **Phase B:** once, at the target release. B2 applies every schema migration
-  in between. A jump that crosses v0.13.0 does not apply every workload in
-  one step: follow [v0.12.1 to v0.13.0](#upgrading-from-v0121-to-v0130) for
-  that boundary, then [v0.13.0 to v0.14.0](#upgrading-from-v0130-to-v0140).
-  A cluster already on v0.13.0 follows only the v0.14.0 note.
+  in between. A jump that ends at v0.14.0 does not apply every workload in
+  one step: follow [v0.13.0 to v0.14.0](#upgrading-from-v0130-to-v0140).
+  That note's three apply stages also cover the v0.13.0 edge-before-
+  control-api rule.
 - **Behaviour changes and rollback rules:** those of every release in between
   apply.
 
 [From v0.10.0 to v0.12.0 in one deploy](#from-v0100-to-v0120-in-one-deploy)
 puts the v0.11.0 and v0.12.0 notes together. v0.12.1 adds the image tag only
 ([v0.12.0 to v0.12.1](#upgrading-from-v0120-to-v0121)). Ending at v0.14.0
-does the v0.10–v0.12.0 prep, the v0.13.0 order when the cluster is older
-than v0.13.0, then the v0.14.0 steps.
+does the v0.10–v0.12.0 prep, then the v0.14.0 steps. The v0.13.0 note
+still applies for its overlay, CRD and behaviour changes.
 
 ## Every upgrade
 
@@ -134,12 +134,14 @@ Desktop source version is `0.14.0`. `minimumDesktopVersion` is still
 after the catalog rebuild below. Older Desktop apps do not show
 **Desktop update required**.
 
-**Order.** A cluster already on v0.13.0 can apply the release in one
-Phase B after the prep below. A cluster older than v0.13.0 still splits
-the apply as in [v0.12.1 to v0.13.0](#upgrading-from-v0121-to-v0130):
-External REST and Profile UI before control-api. Old External REST against
-the new control-api still fails team create, team switch and password
-reset.
+**Order.** Evenfire's deploy applies a release in three partitions, and
+this upgrade follows that order. A single B7 apply can leave old External
+REST serving against the new control-api, which fails team create, team
+switch and password reset. The public v0.14.0 note lists control-api
+before External REST; the customer procedure keeps the edge first, which
+is the order the managed deploy runs on every apply, including this one.
+New External REST against the old control-api is the supported mixed
+state.
 
 1. Back up, as under [Every upgrade](#every-upgrade).
 2. **Slack, before the migration Job.** Add the `users:read.email` bot
@@ -165,7 +167,14 @@ reset.
    No output means there is nothing to repair. Copy the credentials into
    the channel's own Secret and point the channel at it, as in
    `docs/crds/communicationchannel.md`. The v0.14.0 channel-reader refuses
-   a channel that names another Secret.
+   a channel that names another Secret. If you manage CommunicationChannel
+   resources declaratively, update the matching manifests in your overlay's
+   `instances/` directory before Phase B. B10 reapplies `$OV/instances/`
+   unless you pass `--skip-instances`, and an old manifest restores the
+   shared Secret reference. If you manage instances outside that directory,
+   pass `--skip-instances` as B10 describes. After the deploy, confirm each
+   channel references `cc-<channel>-credentials` and that its
+   `SecretResolved` condition is true.
 4. **Title key, before the new control-api starts.** `gen-jwt-keys.sh`
    creates `SESSION_CATALOG_TITLE_ENCRYPTION_KEY` on a new install. On this
    cluster do not run that script again. Add the key with the guarded block
@@ -192,11 +201,24 @@ reset.
    `communicationchannels/status`. The shared `clerum-channel-reader`
    ServiceAccount, Roles and bindings leave `deploy/base`. An apply does
    not delete them. Delete them only after the rollback window closes.
-8. Run Phase B through **B2** and wait until the migration Job succeeds.
-   It applies `0163` through `0168`, including `0168_session_catalog`.
-9. Apply the rest of Phase B. After B11, confirm every
-   `nginx-workflow-approval-gateway` pod serves both session-catalog
-   routes. B11 restarts that gateway. Each pod must print `2`:
+8. Run Phase B through **B5**: tokens, the migration Job, runtime DB
+   roles, the Recreate repair if you need it, and the render. Wait until
+   the migration Job succeeds. It applies `0163` through `0168`, including
+   `0168_session_catalog`. Do not roll images before it finishes. Diff the
+   full render (B6) before the first apply.
+9. From that render, apply only ConfigMap
+   `profiles/external-rest-api-config` and Deployments
+   `profiles/external-rest-api` and `profiles/profile-ui`. Wait for
+   `kubectl rollout status` on both Deployments, and confirm no pod of an
+   older ReplicaSet is left.
+10. Apply only Deployments `control-plane/control-api` and
+    `control-plane/codex-llm-proxy` from the same render. Wait until both
+    are Ready. Leave host-context-controller, the Host images and the
+    other workloads on the previous release until this wait succeeds.
+11. Apply the rest of the render, then continue Phase B from B8. After
+    B11, confirm every `nginx-workflow-approval-gateway` pod serves both
+    session-catalog routes. B11 restarts that gateway. Each pod must print
+    `2`:
 
    ```bash
    for pod in $(kubectl --context "$CONTEXT" -n control-plane get pods \
@@ -208,11 +230,11 @@ reset.
 
    A pod that prints `0` still runs the old configuration. `/health` does
    not tell the two configurations apart.
-10. Check that host-context-controller moved every channel-reader and Host
+12. Check that host-context-controller moved every channel-reader and Host
     to the v0.14.0 images, and that
     `Fleet reconcile failed for Host` is absent from its recent log. The
     commands are in the clone's Slack rollout note.
-11. Rebuild the catalog once:
+13. Rebuild the catalog once:
 
     ```bash
     CONTEXT="$CONTEXT" ALLOWED_CONTEXTS="$CONTEXT" \
@@ -224,12 +246,22 @@ reset.
     "Session catalog rollout" in the clone. Ship Desktop 0.14.0 after exit
     `0`.
 
-Between the control-api rollout and the mcp-host rollout, Slack approval
-requests, run results and plugin notifications stop. Keep that window
-short. Each Slack, Teams and Telegram conversation starts a new agent
-session on its first message after the deploy. Earlier turns stay in the
-old session. A scheduled job created in such a conversation keeps running
-in the old session until you recreate it.
+The overlay sets both `CONTEXT_MAPPER_CHANNEL_READER_IMAGE` and
+`CONTEXT_MAPPER_HOST_IMAGE` on host-context-controller, so step 11 updates
+them together. HCC then rolls the readers and the Hosts. The public note
+asks for channel-reader before mcp-host, and this apply cannot hold the
+Host image back after the reader image is published. Until both have
+rolled, a new mcp-host with an old channel-reader can drop one channel's
+pending approval when another channel of the same Host asks in the same
+conversation. A new channel-reader with an old mcp-host can leave an
+approval prompt up for as long as 10 minutes after that approval has
+ended; a click in that window is refused. Between the control-api rollout
+and the mcp-host rollout, Slack approval requests, run results and plugin
+notifications stop. Keep the time from step 10 to the reader and Host
+check in step 12 short. Each Slack, Teams and Telegram conversation starts
+a new agent session on its first message after the deploy. Earlier turns
+stay in the old session. A scheduled job created in such a conversation
+keeps running in the old session until you recreate it.
 
 **What changes without an overlay edit.**
 
@@ -257,7 +289,8 @@ No new namespace or DNS NetworkPolicy. The image list in
 `kustomization.yaml` is unchanged; set `<IMAGE_TAG>` to `v0.14.0` and
 re-assemble at that tag.
 
-**Rollback.** Roll the images back together. The schema stays at v0.14.0.
+**Rollback.** Roll control-api back before External REST and Profile UI.
+The schema stays at v0.14.0.
 Leave the shared channel-reader RBAC in place until the rollback window
 closes: a rollback needs those objects if HCC has not yet been rolled
 forward again. A Slack link removed while an older control-api serves the

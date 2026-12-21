@@ -49,11 +49,11 @@ and **which NetworkPolicy dataplane** you run ([04](04-network-policies-and-cni.
 
 **Already running Evenfire?** Start at [11 › Upgrading an existing install](11-upgrades.md):
 find the release your cluster runs, then follow the notes up to the target,
-including a single-deploy path from v0.10.0 to v0.14.0. A cluster older
-than v0.13.0 still rolls External REST and Profile UI before control-api.
-A v0.13.0 cluster follows the v0.14.0 note: Slack prep, the session-title
-key, CRDs and RBAC before the images, then a catalog rebuild before the
-Desktop App.
+including a single-deploy path from v0.10.0 to v0.14.0. The v0.14.0
+rollout is not one apply: External REST and Profile UI go out first, then
+control-api and the Codex proxy, then the other workloads. The v0.14.0
+note also covers Slack prep, the session-title key, CRDs and RBAC, and a
+catalog rebuild before the Desktop App.
 
 Always run the **diff** before the **apply**. Back up `control-api-secrets`
 right after it is generated: its encryption keys cannot be regenerated without

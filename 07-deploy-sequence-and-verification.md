@@ -36,10 +36,12 @@ with the one-time bootstrap steps added in front. Do not reorder: each step's
 preconditions are checked by the next script and the failure modes are listed
 in [08](08-troubleshooting-and-gotchas.md).
 
-**An upgrade onto v0.14.0 is not only Phase B.** Add the session-title key,
-apply the CRDs and RBAC, and finish the Slack prep before the images move.
-A cluster older than v0.13.0 still rolls External REST and Profile UI
-before control-api. The steps are in
+**An upgrade onto v0.14.0 splits B7.** Add the session-title key, apply
+the CRDs and RBAC, and finish the Slack prep before the images move. Then
+apply External REST and Profile UI and wait, apply control-api and
+`codex-llm-proxy` and wait, and only then apply host-context-controller
+and the other workloads. That is the order Evenfire's deploy uses. The
+steps are in
 [11 › v0.13.0 to v0.14.0](11-upgrades.md#upgrading-from-v0130-to-v0140).
 A first install of v0.14.0 has no old External REST to mix with the new
 control-api, and `gen-jwt-keys.sh` creates the title key, so it can follow

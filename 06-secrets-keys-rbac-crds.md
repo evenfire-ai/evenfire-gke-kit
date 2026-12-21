@@ -304,8 +304,8 @@ and in `instances/communicationchannel.yaml` uncomment
 
 **b. Control UI** (later, or to rotate): *Communication Channels ->* the
 channel *-> Edit -> Channel credentials*. control-api creates
-`cc-<channel>-credentials` and sets the reference itself; if the CR already
-names a Secret, it patches that one.
+`cc-<channel>-credentials` and sets the reference itself. From v0.14.0 it
+refuses a channel whose reference names any other Secret.
 
 **c. The same API from a script** — admin session cookie, bodies from files:
 
