@@ -211,16 +211,23 @@ state.
    `profiles/external-rest-api` and `profiles/profile-ui`. Wait for
    `kubectl rollout status` on both Deployments, and confirm no pod of an
    older ReplicaSet is left.
-10. Apply only Deployments `control-plane/control-api` and
-    `control-plane/codex-llm-proxy` from the same render. Wait until both
-    are Ready. Leave host-context-controller, the Host images and the
-    other workloads on the previous release until this wait succeeds.
+10. From the same render, apply ConfigMap `control-plane/control-api-config`
+    and Deployments `control-plane/control-api` and
+    `control-plane/codex-llm-proxy`. v0.14.0 changes that ConfigMap:
+    `CONTROL_API_ADMIN_JWT_TTL_SECONDS` becomes `604800`, and it adds
+    `SESSION_CATALOG_TITLE_KEY_VERSION` and the session-catalog rate
+    limits. Wait until both Deployments are Ready. Leave
+    host-context-controller, the Host images and the other workloads on
+    the previous release until this wait succeeds.
 11. Apply the rest of the render, then continue Phase B from B8. After
-    B11, confirm every `nginx-workflow-approval-gateway` pod serves both
-    session-catalog routes. B11 restarts that gateway. Each pod must print
-    `2`:
+    B11, wait for the gateway restart to finish, then confirm every
+    `nginx-workflow-approval-gateway` pod serves both session-catalog
+    routes. B11 restarts that gateway and does not wait for it. Each
+    remaining pod must print `2`:
 
    ```bash
+   kubectl --context "$CONTEXT" -n control-plane rollout status \
+     deployment/nginx-workflow-approval-gateway
    for pod in $(kubectl --context "$CONTEXT" -n control-plane get pods \
        -l app=nginx-workflow-approval-gateway -o name); do
      printf '%s %s\n' "$pod" "$(kubectl --context "$CONTEXT" -n control-plane exec "$pod" -- \

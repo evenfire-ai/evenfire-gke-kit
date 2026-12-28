@@ -486,8 +486,10 @@ GFS_REMOTE_RECONCILE_AUTHORIZED=true ALLOWED_CONTEXTS="$CONTEXT" bash scripts/mi
 
 For a ConfigMap half use `{"data": {...}}` instead of `stringData`.
 
-**Data-encryption keys — do not rotate.** Both live in `control-api-secrets`
-and the platform ships no re-encryption or dual-key read:
+**Data-encryption keys.** All three live in `control-api-secrets`. The
+OAuth key and the approval-history key have no re-encryption or dual-key
+read, so do not rotate them. The session-catalog title key can be
+replaced, and the catalog then has to be rebuilt:
 
 | Key | Encrypts | Rotating it means |
 |---|---|---|
