@@ -86,11 +86,11 @@ still need to be connected and assigned; GFS still needs Phase B provisioning.
 
 ## What was verified
 
-With the public tree assembled at tag `v0.13.0` and every placeholder
+With the public tree assembled at tag `v0.14.0` and every placeholder
 substituted with test values (`<REGISTRY_PATH>=ghcr.io/evenfire-ai`,
-`<IMAGE_TAG>=v0.13.0`, `<BASE_DOMAIN>=example.com`, TEST-NET addresses for
+`<IMAGE_TAG>=v0.14.0`, `<BASE_DOMAIN>=example.com`, TEST-NET addresses for
 the CIDRs, `standard-rwo` for the StorageClass), `kubectl kustomize` rendered
-the overlay in both variants (252 objects without `../../base/ingress`, 261
+the overlay in both variants (247 objects without `../../base/ingress`, 256
 with), the public tree's `lint-networkpolicies.sh` and
 `lint-workload-hardening.sh` passed on both renders, no `clerum/<image>`
 reference survived unrewritten, and the value gate printed `values ok` (it

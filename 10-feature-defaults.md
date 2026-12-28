@@ -1,6 +1,6 @@
 # 10 — Feature defaults and adoption
 
-The GKE overlay enables the profile below on the supported `v0.13.0` public
+The GKE overlay enables the profile below on the supported `v0.14.0` public
 base and matching images. These are deployment defaults; connecting accounts,
 assigning models, provisioning storage and confirming NetworkPolicy
 enforcement are still installation steps.
